@@ -1,6 +1,6 @@
 # 🎓 Alumni Tracking System (Mezun Takip Sistemi)
 
-[![.NET](https://img.shields.io/badge/.NET-8.0%2F9.0-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
+[![.NET](https://img.shields.io/badge/.NET-10.0-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
 [![C#](https://img.shields.io/badge/C%23-239120?logo=csharp&logoColor=white)](https://learn.microsoft.com/dotnet/csharp/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-316192?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 [![IDE](https://img.shields.io/badge/IDE-Google%20Antigravity-4285F4?logo=google&logoColor=white)](https://antigravity.google)
@@ -17,7 +17,8 @@
 - [Teknoloji Yığını ve Tercih Nedenleri](#-teknoloji-yığını-ve-tercih-nedenleri)
 - [Zayıf Yönler ve Risk Analizi](#-zayıf-yönler-ve-risk-analizi)
 - [Geliştirme Metodolojisi](#-geliştirme-metodolojisi)
-- [Önerilen Sistem Mimarisi](#-önerilen-sistem-mimarisi)
+- [Sistem Mimarisi ve Katmanlar (Layers)](#-sistem-mimarisi-ve-katmanlar-layers)
+- [Dış Servisler (Out Services)](#-dış-servisler-out-services)
 - [Proje Dizin Yapısı ve Dağıtılmış MVC Mimarisi](#-proje-dizin-yapısı-ve-dağıtılmış-mvc-mimarisi)
 - [HTTP Boru Hattı ve Middleware Mimarisi (The Bouncer & Guardians)](#-http-boru-hattı-ve-middleware-mimarisi-the-bouncer--guardians)
 - [Auth (Kimlik Doğrulama, Roller ve Yetkilendirme)](#auth)
@@ -53,6 +54,8 @@ Alumni Tracking System, mezunların kariyer süreçlerini, çalıştıkları şi
 | :--- | :--- | :--- |
 | **Backend** | **C# (ASP.NET Core)** | • **Katı Tip Güvenliği:** Derleme zamanı hata denetimi ve güçlü tip sistemi.<br>• **Kurumsal Mimari Standartları:** Clean Architecture, Repository Pattern ve Dependency Injection desteği.<br>• **Entity Framework Core:** Güçlü ORM yetenekleri, LINQ sorgu desteği ve gelişmiş migration yönetimi.<br>• **Yüksek API Performansı:** Kestrel web sunucusu ile yüksek eşzamanlı istek işleme kapasitesi. |
 | **Veritabanı** | **PostgreSQL** | • **ACID Uyumluluğu:** Mezun, şirket, yetenek ve iletişim kayıtlarında tam veri güvenilirliği ve işlem tutarlılığı.<br>• **İlişkisel Bütünlük:** Foreign Key kısıtlamaları ile karmaşık kurumsal veri modellerinin hatasız yönetimi.<br>• **JSONB Desteği:** Mezunların dinamik profil alanları, sosyal medya linkleri veya ek özgeçmiş detayları için esnek doküman saklama imkânı. |
+| **Dış Servisler (Mailing)** | **Mailtrap (`mailtrap.io`)** | • **Güvenli E-posta Testi (Sandbox):** Geliştirme ve test ortamlarında gerçek e-posta adreslerine yanlışlıkla ileti gitmesini önleyerek tüm e-postaları izole gelen kutusunda yakalar.<br>• **SMTP & API Desteği:** Standart SMTP veya HTTP API üzerinden kolay entegrasyon ve üretim (Email Sending) geçişine hazır mimari.<br>• **Soyutlanmış Altyapı:** `Alumni.Application` arayüzleri üzerinden `Alumni.Infrastructure` katmanında izole edilir. |
+| **Dış Servisler (AI Asistan)** | **Google Gemini REST API** | • **Bağlam Farkındalıklı Kariyer Asistanı:** Platformdaki güncel iş ilanları, aktif duyurular ve mezun profiliyle zenginleştirilmiş Türkçe kariyer & mülakat desteği.<br>• **Standart REST API (`gemini-3.5-flash-lite`):** `x-goog-api-key` başlığı ile doğrudan .NET `HttpClient` üzerinden hafif ve hızlı entegrasyon.<br>• **Soyutlanmış Altyapı:** `IAiAssistantService` kontratı arkasında `Alumni.Infrastructure` katmanında izole edilir. |
 
 ---
 
@@ -84,23 +87,134 @@ Proje, modern yazılım geliştirme pratiklerini yapay zekâ destekli araçlarla
 
 ---
 
-## 📐 Önerilen Sistem Mimarisi
+## 📐 Sistem Mimarisi ve Katmanlar (Layers)
 
+Proje, sorumlulukların net biçimde ayrılması (*Separation of Concerns*) ve dış sistemlerden bağımsızlık (*Dependency Inversion*) hedefleriyle **Clean Architecture** temelli **5 projeli katmanlı mimari** üzerine kurulmuştur.
+
+```mermaid
+flowchart TB
+    Client["İstemci (Tarayıcı / Postman / API)"] --> API
+
+    subgraph Presentation["Presentation Layer"]
+        API["Alumni.API - Middlewares, MVC & REST Controllers, Razor Views, Program.cs"]
+    end
+
+    subgraph Core["Core Layer (İç Çekirdek)"]
+        App["Alumni.Application - DTOs, Servis & Dış Servis Arayüzleri"]
+        Domain["Alumni.Domain - Entities, Domain Kuralları"]
+    end
+
+    subgraph Infrastructure["Infrastructure Layer (Dış Adaptörler)"]
+        Persist["Alumni.Persistence - EF Core, AlumniDbContext, Migrations, Seed, DB Servisleri"]
+        Infra["Alumni.Infrastructure - Out Services: Mailtrap E-posta, Harici Adaptörler"]
+    end
+
+    DB[("PostgreSQL 16")]
+    Mail["Mailtrap.io (HTTP API)"]
+    Gemini["Google Gemini (REST API)"]
+
+    API --> App
+    API -.->|"DI Kayıtları"| Persist
+    API -.->|"DI Kayıtları"| Infra
+    App --> Domain
+    Persist --> App
+    Persist --> Domain
+    Infra --> App
+    Persist --> DB
+    Infra --> Mail
+    Infra --> Gemini
 ```
-Alumni Tracking System
- ├── src/
- │    ├── Core/
- │    │    ├── Alumni.Domain/         # Varlıklar (Entities), Enums, Arayüzler
- │    │    └── Alumni.Application/    # Servisler, CQRS/Handlers, DTOs, Validations
- │    ├── Infrastructure/
- │    │    ├── Alumni.Persistence/    # EF Core, PostgreSQL DbContext, Migrations
- │    │    └── Alumni.Infrastructure/ # E-posta, Dosya Yönetimi, Harici Entegrasyonlar
- │    └── Presentation/
- │         └── Alumni.API/            # ASP.NET Core Web API, Controllers, Middleware
- └── tests/
-      ├── Alumni.UnitTests/
-      └── Alumni.IntegrationTests/
-```
+
+### Katman Sorumlulukları ve Bağımlılık Matrisi
+
+| Katman | Proje | Temel Sorumluluklar | İçerdiği Bileşenler | Bağımlı Olduğu Projeler |
+| :--- | :--- | :--- | :--- | :--- |
+| **Domain** | `src/Core/Alumni.Domain` | Sistemin çekirdek iş varlıklarını ve veri kurallarını tanımlar. Hiçbir framework, veritabanı veya dış servis bağımlılığı taşımaz. | `User`, `AlumniProfile`, `JobPost`, `Application`, `Announcement` | **Yok** *(Tamamen bağımsız)* |
+| **Application** | `src/Core/Alumni.Application` | Kullanım senaryoları için veri sözleşmelerini (DTO) ve iç/dış servis arayüzlerini (Interfaces) tanımlar; somut implementasyon bilmez. | `DTOs/*` (Auth, Users, Jobs, Applications, Announcements, Email, Ai), `Interfaces/*` (`IUserService`, `IJobPostService`, `IApplicationService`, `IAnnouncementService`, `IJwtTokenService`, `IEmailService`, `IAiAssistantService`) | `Alumni.Domain` |
+| **Persistence** | `src/Infrastructure/Alumni.Persistence` | Veritabanı erişimi, ORM eşleştirmeleri, şema göçleri, başlangıç verileri ve veritabanı destekli servis implementasyonlarını barındırır. | `AlumniDbContext`, Fluent API `Configurations/*`, `Migrations/*`, `Seed/*` (`DatabaseSeeder`, Factories), `Services/*` (`UserService`, `JobPostService`, `ApplicationService`, `AnnouncementService`), `DependencyInjection.cs` | `Alumni.Domain`, `Alumni.Application` |
+| **Infrastructure** | `src/Infrastructure/Alumni.Infrastructure` | Veritabanı dışındaki tüm çıkış servislerini (*Out Services*) ve üçüncü parti entegrasyon adaptörlerini uygular. | Mailtrap e-posta adaptörü (`MailtrapEmailService`, `MailtrapOptions`), Google Gemini AI adaptörü (`GeminiAssistantService`, `GeminiOptions`), `DependencyInjection.cs` | `Alumni.Application` |
+| **Presentation** | `src/Presentation/Alumni.API` | HTTP isteklerini karşılar, middleware güvenlik/loglama zincirini çalıştırır, yanıtları JSON veya Razor HTML olarak sunar ve DI kayıtlarını birleştirir (*Composition Root*). | `Controllers/*` (MVC & REST API), `Middlewares/*` (`RequestLogging`, `5xxGuardian`, `404Guardian`, `Bouncer`, `AuthMiddleware`), `Views/*`, `Common/*` (`JwtTokenService`, `NavigationMenuBuilder`, `DotEnvLoader`, `FileErrorLogger`, `StaticHtmlPages`), `Program.cs` | `Alumni.Application`, `Alumni.Persistence`, `Alumni.Infrastructure` |
+
+### İstek Yaşam Döngüsü (Request Lifecycle)
+1. **HTTP Giriş & Middleware Boru Hattı (`Alumni.API`):** İstek sırasıyla `RequestLogging` → `5xxGuardian` → `404Guardian` → `Bouncer` → `Authentication` → `AuthMiddleware` → `Authorization` katmanlarından geçer.
+2. **Controller (`Alumni.API`):** İnce (*thin*) katmandır; rota/girdi verisini alır, oturum kimliğini (`ClaimsPrincipal`) çözümler ve ilgili `Alumni.Application` arayüzünü çağırır.
+3. **Veri & İş Akışı (`Alumni.Application` ↔ `Alumni.Persistence`):** Veri okuma/yazma ve ilişkisel kurallar EF Core ve PostgreSQL üzerinden uygulanır.
+4. **Dış Servis Tetikleme (`Alumni.Application` ↔ `Alumni.Infrastructure`):** Gerekli iş olaylarında (örn. kayıt, iş başvurusu, statü değişimi) soyut arayüz üzerinden çıkış servisi (örn. Mailtrap e-posta gönderimi) çalıştırılır.
+5. **HTTP Yanıt (`Alumni.API`):** API uç noktalarında JSON DTO, MVC uç noktalarında Razor View / yönlendirme yanıtı döndürülür.
+
+### Katman Sınır Kuralları (Layer Boundaries)
+> 🏗️ **Mimari Disiplin Kuralları:**
+> * **Bağımlılık Yönü İçe Doğrudur:** `Alumni.Domain` hiçbir projeye bağımlı olamaz; `Alumni.Application` yalnızca `Alumni.Domain`'e bağımlıdır. EF Core, Npgsql, Mailtrap/SMTP veya ASP.NET Core detayları `Core` katmanına sızdırılmaz.
+> * **Controller'lar Veri ve Dış Servis Detayı Bilmez:** Controller'lar doğrudan `AlumniDbContext` sorgusu yazmaz veya doğrudan SMTP/HTTP istemcisi oluşturmaz; tüm işlemler `Alumni.Application/Interfaces` kontratları ve Dependency Injection üzerinden çağrılır.
+> * **Tek Sorumluluklu Altyapı Ayrımı:** Veritabanı operasyonları `Alumni.Persistence` altında, harici/çıkış servisleri (`Out Services`) `Alumni.Infrastructure` altında konumlandırılır.
+
+---
+
+## 📬 Dış Servisler (Out Services)
+
+Uygulamanın kendi veritabanı dışındaki harici sistemlerle (e-posta sağlayıcıları, dosya depolama, üçüncü parti API'ler vb.) kurduğu tüm çıkış iletişimleri **Out Services** kapsamında ele alınır ve **`src/Infrastructure/Alumni.Infrastructure`** katmanında izole edilir.
+
+### 1. Soyutlama ve Dependency Inversion Deseni
+* **Kontrat (`Core`):** Her dış servisin arayüzü `src/Core/Alumni.Application/Interfaces/` altında tanımlanır (ör. `IEmailService`).
+* **Adaptör (`Infrastructure`):** Somut sağlayıcı kodu `src/Infrastructure/Alumni.Infrastructure/` altında yazılır ve `AddInfrastructureServices(builder.Configuration)` uzantı metoduyla `Program.cs` içinde DI konteynerine kaydedilir.
+* **Kazanım:** Controller ve iş servisleri gönderimin arkasında Mailtrap, başka bir SMTP sunucusu ya da test mock'u olduğunu bilmez; sağlayıcı değişikliği yalnızca `Alumni.Infrastructure` içinde tek noktadan yapılır.
+
+### 2. Mailing Servisi (`mailtrap.io`)
+
+Sistemin e-posta gönderim ve test altyapısı için **[Mailtrap (`mailtrap.io`)](https://mailtrap.io/)** kullanılmaktadır.
+
+* **Neden Mailtrap?**
+  * **İzole Test Ortamı (Email Testing Sandbox):** Geliştirme ve değerlendirme süreçlerinde gerçek mezun adreslerine yanlışlıkla e-posta gitmesini önler; gönderilen tüm iletiler Mailtrap'in güvenli sanal gelen kutusunda (Inbox) başlık, HTML/metin içeriği ve ekleriyle incelenebilir.
+  * **Üretime Hazır Geçiş (Email Sending):** Aynı arayüz korunarak yalnızca ortam yapılandırması (SMTP host / API token) değiştirilerek canlı gönderime geçilebilir.
+* **Aktif E-posta Tetikleyici Senaryolar (Use Cases):**
+
+| İş Olayı (Trigger) | Alıcı (Recipient) | Gönderim Amacı |
+| :--- | :--- | :--- |
+| **Yeni Kullanıcı Kaydı** (`/register`, `POST /api/register`) | Yeni kayıt olan mezun | Hoş geldin e-postası ve hesap açılış bilgilendirmesi |
+| **Şifre Sıfırlama Talebi & Onayı** (`/forgot-password`, `/reset-password`, `POST /api/forgot-password`, `POST /api/reset-password`, `/settings/password`) | İlgili kullanıcı | Tek kullanımlık 30 dk geçerli sıfırlama bağlantısı + kodu ve şifre güncellendi güvenlik onayı |
+| **İş İlanına Başvuru** (`/jobs/{id}/apply`, `POST /api/jobs/{id}/applications`) | Başvuran aday & ilan sahibi | Adaya başvuru alındı onayı; ilan sahibine yeni aday bildirimi |
+| **Başvuru Durumu Güncellemesi** (`PATCH /api/applications/{id}/status`, `/applications/{id}/status`) | Başvuran aday | Statü değişikliği (`Reviewing`, `Interview`, `Accepted`, `Rejected`) bildirimi |
+| **Admin Panel E-posta Testi** (`/admin#email-test`, `POST /admin/email/test`, `POST /api/email/test`) | Seçilen test alıcısı | Mailtrap Sandbox HTTP API canlı doğrulama testi |
+
+* **Hata Toleransı (Fail-Safe / Non-Blocking İlkesi):**
+  * E-posta gönderimi yardımcı bir çıkış servisidir; Mailtrap bağlantısı zaman aşımına uğrasa veya yapılandırılmamış olsa dahi ana iş akışı (kullanıcı kaydı, iş başvurusu kaydı, statü güncelleme) **kesintiye uğramamalı ve HTTP 500 döndürmemelidir**.
+  * E-posta gönderim hataları yakalanarak `logs/error.logs` dosyasına ve uygulama loglarına kaydedilir.
+* **Yapılandırma ve Gizli Bilgi Yönetimi (Configuration & Secrets):**
+  * Mailtrap HTTP API erişim bilgileri (`Enabled`, `BaseUrl`, `InboxId`, `ApiToken`, `FromEmail`, `FromName`) **asla kaynak koda gömülmez**.
+  * Tüm hassas ayarlar `.env` (şablon: [`.example.env`](./.example.env)) ve `appsettings.json` (`Mailtrap` bölümü) üzerinden okunur; yerel geliştirmede (`dotnet run`) [`DotEnvLoader`](./src/Presentation/Alumni.API/Common/DotEnvLoader.cs) `.env` dosyasını otomatik yükler.
+  * Mailtrap Sandbox HTTP API uç noktası: `POST https://sandbox.api.mailtrap.io/api/send/{InboxId}` (`Authorization: Bearer <ApiToken>` — dokümantasyon: [api-docs.mailtrap.io](https://api-docs.mailtrap.io/)).
+  * Örnek Mailtrap Sandbox HTTP API yapılandırma anahtarları:
+    ```env
+    Mailtrap__Enabled=true
+    Mailtrap__BaseUrl=https://sandbox.api.mailtrap.io
+    Mailtrap__InboxId=your_mailtrap_sandbox_id
+    Mailtrap__ApiToken=your_mailtrap_api_token
+    Mailtrap__FromEmail=noreply@alumni.edu.tr
+    Mailtrap__FromName=Alumni Tracking System
+    ```
+
+### 3. AI Kariyer Asistanı (`Google Gemini REST API`)
+
+İkinci dış servis (Out Service) olarak **[Google Gemini REST API](https://ai.google.dev/api)** (`gemini-3.5-flash-lite`) entegre edilmiştir.
+
+* **Soyutlama:** `Alumni.Application/Interfaces/IAiAssistantService.cs` kontratı + `Alumni.Infrastructure/Services/GeminiAssistantService.cs` adaptörü.
+* **API Çağrısı:** `POST https://generativelanguage.googleapis.com/v1beta/models/{Model}:generateContent` (`x-goog-api-key: <ApiKey>` başlığı ile).
+* **Platform Bağlamı (Context Grounding):** `POST /api/assistant/chat` uç noktası, veritabanındaki güncel iş ilanlarını, aktif duyuruları ve oturum açmış kullanıcının mezun profilini (`AlumniProfile` — şifre/token hariç) `system_instruction` olarak Gemini'ye aktarır.
+* **Kullanıcı Arayüzü & API:**
+  * Web Sohbet Sayfası: `/assistant` (hazır soru çipleri ve çok turlu sohbet desteği)
+  * Durum & Sohbet API: `GET /api/assistant/status`, `POST /api/assistant/chat`
+* **Yapılandırma (`.env`):**
+  ```env
+  Gemini__Enabled=true
+  Gemini__BaseUrl=https://generativelanguage.googleapis.com
+  Gemini__Model=gemini-3.5-flash-lite
+  Gemini__ApiKey=your_gemini_api_key
+  ```
+
+### 4. Diğer Dış Servisler için Genişleme Standardı
+İlerleyen aşamalarda eklenecek tüm harici çıkış servisleri aynı mimari deseni izler:
+* **Dosya / Özgeçmiş (CV) Depolama** (Local Disk / S3 / Azure Blob) → `Alumni.Application/Interfaces/IFileStorageService.cs` + `Alumni.Infrastructure` adaptörü.
+* **Harici Bildirimler / Webhook'lar** → `Alumni.Application/Interfaces/INotificationService.cs` + `Alumni.Infrastructure` adaptörü.
 
 ---
 
@@ -117,14 +231,14 @@ Alumni/
 │   │   ├── Alumni.Domain/           -> [MODEL] Ana iş varlıkları (Entities - User.cs, AlumniProfile.cs, JobPost.cs, Application.cs, Announcement.cs)
 │   │   └── Alumni.Application/      -> [MODEL] DTOs, Validations, CRUD Servis Arayüzleri
 │   ├── Infrastructure/
-│   │   ├── Alumni.Infrastructure/   -> [ALTYAPI] Dış servis entegrasyonları
+│   │   ├── Alumni.Infrastructure/   -> [ALTYAPI] Dış servisler (Out Services: Mailtrap e-posta & Google Gemini AI adaptörleri)
 │   │   └── Alumni.Persistence/      -> [ALTYAPI] Veritabanı (PostgreSQL, DbContext, Migrations, Seed & Factories, CRUD Servisleri)
 │   └── Presentation/
 │       └── Alumni.API/
-│           ├── Controllers/         -> [CONTROLLER] MVC ve REST API controller'ları (Auth, Account, Admin, User, JobPost, Application, Announcement)
+│           ├── Controllers/         -> [CONTROLLER] MVC ve REST API controller'ları (Auth, Account, Admin, Assistant, Email, User, JobPost, Application, Announcement)
 │           ├── Middlewares/         -> [MIDDLEWARE] RequestLogging, 5xxGuardian, 404Guardian, Bouncer, AuthMiddleware
-│           ├── Common/              -> [YARDIMCI] JwtTokenService, NavigationMenuBuilder, ClaimsPrincipalExtensions, StaticHtmlPages, FileErrorLogger
-│           ├── Views/               -> [VIEW] Razor View arayüzleri (Shared, Auth, Account, Admin, User, JobPost, Application, Announcement)
+│           ├── Common/              -> [YARDIMCI] JwtTokenService, NavigationMenuBuilder, DotEnvLoader, ClaimsPrincipalExtensions, StaticHtmlPages, FileErrorLogger
+│           ├── Views/               -> [VIEW] Razor View arayüzleri (Shared, Auth, Account, Admin, Assistant, User, JobPost, Application, Announcement)
 │           ├── Program.cs           -> Boru hattı (Pipeline), DI, Middleware ve Rota kayıtları
 │           └── Dockerfile           -> API Konteyner inşası
 ├── docker-compose.yml               -> Proje orkestrasyonu
@@ -285,6 +399,8 @@ Sistemde halihazırda çalışan HTTP uç noktaları:
 | `GET` | `/api/test-500` | 5xx Guardian Middleware Test Uç Noktası (Simüle İstisna) |
 | `GET/POST` | `/register` | Mezun Kayıt Sayfası ve Formu (MVC Razor View — `Guest` & `Admin`) |
 | `GET/POST` | `/login` | Giriş Sayfası ve HttpOnly JWT Oturum Başlatma (MVC Razor View) |
+| `GET/POST` | `/forgot-password` | Şifremi Unuttum Sayfası — Mailtrap Tek Kullanımlık Sıfırlama E-postası (MVC) |
+| `GET/POST` | `/reset-password` | Şifre Sıfırlama Sayfası — Token Doğrulama & BCrypt Güncelleme (MVC) |
 | `GET/POST` | `/logout` | Oturumu Kapatma ve Çerez Temizleme |
 | `GET/POST` | `/profile` | Kişisel Profil Sayfası (`AlumniProfile`, İlanlarım, Başvurularım) |
 | `GET` | `/settings` | Kişisel Hesap Ayarları Sayfası (Bilgi & Şifre Değiştirme) |
@@ -292,12 +408,20 @@ Sistemde halihazırda çalışan HTTP uç noktaları:
 | `POST` | `/settings/password` | Mevcut Şifre Doğrulamalı BCrypt Şifre Değiştirme |
 | `GET` | `/admin` | Admin Paneli Dashboard (Yalnızca `Admin` — `Alumni` için `403`) |
 | `POST` | `/admin/*` | Admin Veri Yönetimi (Kullanıcı/Rol, İlan, Başvuru, Duyuru) |
-| `POST` | `/api/register` | Yeni Mezun Kaydı (JSON API — `201 Created`, rol daima `Alumni`) |
+| `POST` | `/admin/email/test` | Admin Paneli Mailtrap Test E-postası Gönderimi (Yalnızca `Admin`) |
+| `POST` | `/api/register` | Yeni Mezun Kaydı + Hoş Geldin E-postası (JSON API — `201 Created`, rol daima `Alumni`) |
 | `POST` | `/api/login` | JWT Kimlik Kartı Alma (`200 { token }` / `401 invalid email or password`) |
+| `POST` | `/api/forgot-password` | Şifre Sıfırlama Talebi & Mailtrap Sıfırlama E-postası (JSON API) |
+| `POST` | `/api/reset-password` | Token Doğrulamalı Şifre Sıfırlama & Onay E-postası (JSON API) |
 | `POST` | `/api/logout` | API Oturum Çerezi Temizleme (`200 { message }`) |
 | `GET` | `/api/me` | Aktif JWT Kimlik Bilgisi (`200 { id, name, role }` / `401`) |
 | `GET` | `/api/admin/overview` | Admin Sistem Özeti & İstatistikler (Yalnızca `Admin`) |
 | `PATCH` | `/api/admin/users/{id}/role` | Kullanıcı Rolü Atama (`Alumni` / `Admin` — Yalnızca `Admin`) |
+| `GET` | `/api/email/status` | Mailtrap HTTP API Yapılandırma Durumu (Yalnızca `Admin` — Token gizli) |
+| `POST` | `/api/email/test` | Mailtrap Sandbox API Test E-postası Gönderimi (Yalnızca `Admin`) |
+| `GET` | `/assistant` | AI Kariyer & Mezun Asistanı Sohbet Sayfası (MVC Razor View — Gemini) |
+| `GET` | `/api/assistant/status` | Google Gemini REST API Yapılandırma Durumu (API Key gizli) |
+| `POST` | `/api/assistant/chat` | Platform Verileriyle Zenginleştirilmiş Gemini AI Sohbeti (JSON API) |
 | `GET` | `/users` | Kullanıcı Listeleme ve Ekleme Formu (MVC Razor View) |
 | `POST` | `/users` | Yeni Kullanıcı Ekleme (MVC Form POST) |
 | `GET` | `/users/details/{id}` | Kullanıcı Detay Görüntüleme (MVC View) |
@@ -486,6 +610,20 @@ docker compose up -d
 * **Dinamik Navigasyon (`NavigationMenuBuilder`):** Masaüstü, mobil ve footer menü öğeleri `Guest`, `Alumni` ve `Admin` rollerine göre dinamik filtrelendi.
 * **Kullanıcıya Özel Sayfalar (`/profile` & `/settings`):** Oturum açmış kullanıcıya özel kişisel profil, ilan/başvuru özeti, hesap bilgileri ve BCrypt şifre değiştirme sayfaları geliştirildi.
 * **Dokümantasyon:** `README.md` içine kapsamlı `## Auth` bölümü ve güncel uç nokta tablosu eklendi.
+### Hafta 10: Katmanlı Mimari (Layers) ve Dış Servisler (Out Services — Mailtrap & Google Gemini)
+* **Mimari Dokümantasyon Güncellemesi (`README.md`):** 5 projeli katmanlı mimari (`Alumni.Domain`, `Alumni.Application`, `Alumni.Persistence`, `Alumni.Infrastructure`, `Alumni.API`), katman sorumlulukları, bağımlılık yönü (Dependency Inversion), istek yaşam döngüsü ve sınır kuralları detaylandırıldı.
+* **Mailtrap HTTP API Entegrasyonu (`mailtrap.io` — Out Service):**
+  * `Alumni.Application` katmanında `IEmailService` arayüzü ve `EmailMessage` / `EmailSendResult` DTO'ları tanımlandı.
+  * `Alumni.Infrastructure` katmanında Mailtrap Sandbox HTTP API (`POST https://sandbox.api.mailtrap.io/api/send/{InboxId}`, `Authorization: Bearer <ApiToken>`) kullanan, marka paletli HTML şablonlu ve fail-safe hata yönetimli `MailtrapEmailService` ile `AddInfrastructureServices` DI kaydı geliştirildi.
+  * Yeni kullanıcı kaydı (`UserService.RegisterAsync`), iş başvurusu (`ApplicationService.ApplyAsync`) ve başvuru statü güncellemesi (`ApplicationService.UpdateStatusAsync`) olaylarına otomatik e-posta bildirimleri bağlandı.
+  * Yerel geliştirmede `.env` yükleyici (`DotEnvLoader`), Admin'e özel `GET /api/email/status` & `POST /api/email/test` uç noktaları (`ApiEmailController`) ve `.example.env` / `docker-compose.yml` / `appsettings.json` yapılandırmaları eklendi.
+* **Admin Paneli E-posta Testi (`/admin#email-test`):** Admin Paneli arayüzüne Mailtrap durum özeti ve anlık test e-postası gönderim formu (`POST /admin/email/test`) eklendi.
+* **Şifre Sıfırlama (`Forgot & Reset Password`) + Mailtrap Akışı:**
+  * [`DATA_DESIGN.md`](./DATA_DESIGN.md) v1.5 ve `User` varlığına `password_reset_token_hash` (SHA-256) ve `password_reset_token_expires_at` sütunları eklenerek `AddPasswordResetTokenToUsers` EF Core migration'ı üretildi.
+  * `/forgot-password`, `/reset-password` (MVC Razor Views + `/login` bağlantısı) ve `POST /api/forgot-password`, `POST /api/reset-password` (REST API) uç noktaları geliştirildi; tek kullanımlık 30 dk geçerli sıfırlama linki/kodu ve şifre güncellendi güvenlik onayı Mailtrap üzerinden gönderildi.
+* **İkinci Dış Servis — Google Gemini REST API (AI Kariyer Asistanı):**
+  * `Alumni.Application` katmanında `IAiAssistantService` ve `AiChatRequest`/`AiChatResult` DTO'ları; `Alumni.Infrastructure` katmanında `GeminiOptions` ve `GeminiAssistantService` (`POST .../v1beta/models/gemini-3.5-flash-lite:generateContent`, `x-goog-api-key`) geliştirildi.
+  * Platformdaki gerçek iş ilanları, aktif duyurular ve oturum açmış kullanıcının profiliyle bağlam oluşturan `ApiAssistantController` (`/api/assistant/status`, `/api/assistant/chat`), `AssistantController` (`/assistant`), `Views/Assistant/Index.cshtml` ve navigasyon menü bağlantısı eklendi.
 
 
 

@@ -40,6 +40,8 @@ namespace Alumni.Application.Interfaces
         Task<AccountOperationResult> UpsertProfileAsync(int userId, UpdateProfileRequest request);
         Task<AccountOperationResult> UpdateOwnAccountAsync(int userId, UpdateAccountRequest request);
         Task<AccountOperationResult> ChangePasswordAsync(int userId, ChangePasswordRequest request);
+        Task<PasswordResetResult> RequestPasswordResetAsync(string email, string resetPageBaseUrl);
+        Task<PasswordResetResult> ResetPasswordAsync(ResetPasswordRequest request, bool requireConfirmPassword = false);
         Task<bool> DeleteAsync(int id);
         Task<DeleteUserResult> DeleteUserWithRuleAsync(int id);
     }

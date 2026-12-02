@@ -2,7 +2,7 @@
 
 > **Doküman Türü:** Veri Modeli ve Veritabanı Mimari Şartnamesi (Data Design Specification / ddd.md)  
 > **Teknoloji Yığını:** PostgreSQL 16 (`docker-compose` persistent volume: `postgres_data`) & Entity Framework Core (EF Core)  
-> **Sürüm:** v1.4 (9. Hafta: Kullanıcı Rolleri, Yetki Matrisi (RBAC / Who May Do What), Kimlik Doğrulama ve Sahiplik Kuralları)  
+> **Sürüm:** v1.5 (10. Hafta: Şifre Sıfırlama Token Alanları ve Mailtrap Out Service Entegrasyonu)  
 > **Durum:** Aktif / Single Source of Truth (SSOT)
 
 ---
@@ -40,6 +40,8 @@ erDiagram
         string last_name "VARCHAR(100) NOT NULL"
         string email UK "VARCHAR(255) NOT NULL UNIQUE"
         string password_hash "VARCHAR(255) NOT NULL (bcrypt)"
+        string password_reset_token_hash "VARCHAR(128) NULL (SHA-256)"
+        timestamptz password_reset_token_expires_at "TIMESTAMPTZ NULL"
         string role "VARCHAR(50) NOT NULL DEFAULT 'Alumni'"
         timestamptz created_at "TIMESTAMPTZ NOT NULL DEFAULT NOW()"
     }
@@ -101,6 +103,8 @@ Platforma kaydolan tüm kullanıcıların (Mezun / `Alumni` ve Yönetici / `Admi
 | `last_name` | `LastName` | `VARCHAR(100)` | `string` | **Hayır** | `NOT NULL` | Kullanıcının soyadı |
 | `email` | `Email` | `VARCHAR(255)` | `string` | **Hayır** | `UNIQUE INDEX` | Benzersiz e-posta adresi (giriş kimliği) |
 | `password_hash` | `PasswordHash` | `VARCHAR(255)` | `string` | **Hayır** | `NOT NULL` | Tuzlanmış (`salt`) `bcrypt` şifre özeti (`$2b$12$...`). Asla düz metin saklanmaz ve API yanıtlarında döndürülmez. |
+| `password_reset_token_hash` | `PasswordResetTokenHash` | `VARCHAR(128)` | `string?` | Evet | `NULL` | Tek kullanımlık şifre sıfırlama token'ının SHA-256 özeti (10. Hafta). Sıfırlama tamamlandığında temizlenir ve API yanıtlarında döndürülmez. |
+| `password_reset_token_expires_at` | `PasswordResetTokenExpiresAt` | `TIMESTAMPTZ` | `DateTime?` | Evet | `NULL` | Şifre sıfırlama token'ının son geçerlilik zamanı (UTC — varsayılan 30 dakika). |
 | `role` | `Role` | `VARCHAR(50)` | `string` | **Hayır** | `DEFAULT 'Alumni'` | Sistem rolü (`Alumni` [*graduate*], `Admin`). Açık kayıt (`sign up`) daima `Alumni` atar. |
 | `created_at` | `CreatedAt` | `TIMESTAMPTZ` | `DateTime` | **Hayır** | `DEFAULT NOW()` | Kayıt oluşturulma zamanı (UTC) |
 

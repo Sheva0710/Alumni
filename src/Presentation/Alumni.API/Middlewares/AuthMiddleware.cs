@@ -99,11 +99,13 @@ namespace Alumni.API.Middlewares
                 return;
             }
 
-            // 5. ADMIN PANEL (guest: no -> 401/login, graduate: no -> 403, admin: yes)
+            // 5. ADMIN PANEL & MAILTRAP EMAIL ADMIN ROUTES (guest: no -> 401/login, graduate: no -> 403, admin: yes)
             if (path.Equals("/admin", StringComparison.OrdinalIgnoreCase) ||
                 path.StartsWith("/admin/", StringComparison.OrdinalIgnoreCase) ||
                 path.Equals("/api/admin", StringComparison.OrdinalIgnoreCase) ||
-                path.StartsWith("/api/admin/", StringComparison.OrdinalIgnoreCase))
+                path.StartsWith("/api/admin/", StringComparison.OrdinalIgnoreCase) ||
+                path.Equals("/api/email", StringComparison.OrdinalIgnoreCase) ||
+                path.StartsWith("/api/email/", StringComparison.OrdinalIgnoreCase))
             {
                 if (!isAuthenticated)
                 {
@@ -402,8 +404,17 @@ namespace Alumni.API.Middlewares
                 path.Equals("/auth/login", StringComparison.OrdinalIgnoreCase) ||
                 path.Equals("/logout", StringComparison.OrdinalIgnoreCase) ||
                 path.Equals("/auth/logout", StringComparison.OrdinalIgnoreCase) ||
+                path.Equals("/forgot-password", StringComparison.OrdinalIgnoreCase) ||
+                path.Equals("/auth/forgot-password", StringComparison.OrdinalIgnoreCase) ||
+                path.Equals("/reset-password", StringComparison.OrdinalIgnoreCase) ||
+                path.Equals("/auth/reset-password", StringComparison.OrdinalIgnoreCase) ||
+                path.Equals("/assistant", StringComparison.OrdinalIgnoreCase) ||
+                path.Equals("/api/assistant/status", StringComparison.OrdinalIgnoreCase) ||
+                (path.Equals("/api/assistant/chat", StringComparison.OrdinalIgnoreCase) && method == "POST") ||
                 (path.Equals("/api/login", StringComparison.OrdinalIgnoreCase) && method == "POST") ||
-                (path.Equals("/api/logout", StringComparison.OrdinalIgnoreCase) && method == "POST"))
+                (path.Equals("/api/logout", StringComparison.OrdinalIgnoreCase) && method == "POST") ||
+                (path.Equals("/api/forgot-password", StringComparison.OrdinalIgnoreCase) && method == "POST") ||
+                (path.Equals("/api/reset-password", StringComparison.OrdinalIgnoreCase) && method == "POST"))
             {
                 return true;
             }

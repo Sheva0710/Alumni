@@ -19,6 +19,8 @@ namespace Alumni.Persistence.Configurations
             builder.HasIndex(u => u.Email).IsUnique().HasDatabaseName("ix_users_email");
 
             builder.Property(u => u.PasswordHash).HasColumnName("password_hash").HasMaxLength(255).IsRequired().HasDefaultValue(string.Empty);
+            builder.Property(u => u.PasswordResetTokenHash).HasColumnName("password_reset_token_hash").HasMaxLength(128).IsRequired(false);
+            builder.Property(u => u.PasswordResetTokenExpiresAt).HasColumnName("password_reset_token_expires_at").IsRequired(false);
             builder.Property(u => u.Role).HasColumnName("role").HasMaxLength(50).IsRequired().HasDefaultValue("Alumni");
             builder.Property(u => u.CreatedAt).HasColumnName("created_at").HasDefaultValueSql("CURRENT_TIMESTAMP");
 

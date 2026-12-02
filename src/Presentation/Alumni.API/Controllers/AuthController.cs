@@ -130,5 +130,67 @@ namespace Alumni.API.Controllers
 
             return Redirect("/login?loggedOut=true");
         }
+
+        [HttpGet("/forgot-password")]
+        [HttpGet("/auth/forgot-password")]
+        public IActionResult ForgotPassword()
+        {
+            ViewData["Title"] = "Şifremi Unuttum";
+            ViewData["ActiveNav"] = "/login";
+            return View(new ForgotPasswordRequest());
+        }
+
+        [HttpPost("/forgot-password")]
+        [HttpPost("/auth/forgot-password")]
+        public async Task<IActionResult> ForgotPassword([FromForm] ForgotPasswordRequest request)
+        {
+            ViewData["Title"] = "Şifremi Unuttum";
+            ViewData["ActiveNav"] = "/login";
+
+            var resetPageBaseUrl = $"{Request.Scheme}://{Request.Host}/reset-password";
+            var result = await _userService.RequestPasswordResetAsync(request?.Email ?? string.Empty, resetPageBaseUrl);
+
+            if (!result.Success)
+            {
+                ViewData["ErrorMessage"] = result.Message;
+                return View(request ?? new ForgotPasswordRequest());
+            }
+
+            ViewData["SuccessMessage"] = result.Message;
+            return View(new ForgotPasswordRequest());
+        }
+
+        [HttpGet("/reset-password")]
+        [HttpGet("/auth/reset-password")]
+        public IActionResult ResetPassword([FromQuery] string? email = null, [FromQuery] string? token = null)
+        {
+            ViewData["Title"] = "Şifre Sıfırla";
+            ViewData["ActiveNav"] = "/login";
+            return View(new ResetPasswordRequest
+            {
+                Email = email ?? string.Empty,
+                Token = token ?? string.Empty
+            });
+        }
+
+        [HttpPost("/reset-password")]
+        [HttpPost("/auth/reset-password")]
+        public async Task<IActionResult> ResetPassword([FromForm] ResetPasswordRequest request)
+        {
+            ViewData["Title"] = "Şifre Sıfırla";
+            ViewData["ActiveNav"] = "/login";
+
+            var result = await _userService.ResetPasswordAsync(request, requireConfirmPassword: true);
+            if (!result.Success)
+            {
+                ViewData["ErrorMessage"] = result.Message;
+                request.NewPassword = string.Empty;
+                request.ConfirmNewPassword = string.Empty;
+                return View(request);
+            }
+
+            ViewData["SuccessMessage"] = result.Message;
+            return View(new ResetPasswordRequest());
+        }
     }
 }

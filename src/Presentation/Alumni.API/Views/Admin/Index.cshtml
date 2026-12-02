@@ -163,6 +163,7 @@
             <a href="#jobs" class="btn btn-sm btn-outline">2. İş İlanları (@Model.JobPosts.Count)</a>
             <a href="#applications" class="btn btn-sm btn-outline">3. Başvurular (@Model.Applications.Count)</a>
             <a href="#announcements" class="btn btn-sm btn-outline">4. Duyurular (@Model.Announcements.Count)</a>
+            <a href="#email-test" class="btn btn-sm btn-gold">5. Mailtrap E-posta Testi</a>
         </div>
 
         <!-- =================================================================
@@ -507,6 +508,91 @@
                             </div>
                             <button type="submit" class="btn btn-gold btn-block">Duyuruyu Yayınla</button>
                         </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- =================================================================
+             5. MAILTRAP E-POSTA TESTİ (10. HAFTA — OUT SERVICE)
+             ================================================================= -->
+        <div id="email-test" class="admin-section">
+            <div class="admin-split">
+                <div class="card">
+                    <div class="card-navy-header">
+                        <h2>Mailtrap E-posta Gönderim Testi</h2>
+                        <span class="badge @(Model.MailtrapEnabled && Model.MailtrapConfigured ? "badge-success" : "badge-gold")">
+                            @(Model.MailtrapEnabled && Model.MailtrapConfigured ? "Mailtrap Aktif" : "Yapılandırma Gerekli")
+                        </span>
+                    </div>
+                    <div class="card-body">
+                        <p style="margin-top:0;margin-bottom:18px;font-size:0.9rem;color:var(--text-secondary);">
+                            Bu form üzerinden <strong>Mailtrap Sandbox HTTP API</strong> servisini anlık olarak test edebilir, gönderilen iletinin Mailtrap gelen kutunuza düştüğünü doğrulayabilirsiniz.
+                        </p>
+                        <form method="post" action="/admin/email/test">
+                            <div class="form-group">
+                                <label class="form-label" for="testToEmail">Alıcı E-posta Adresi</label>
+                                <input id="testToEmail" type="email" name="toEmail" class="form-control" value="test.mezun@alumni.edu.tr" placeholder="ornek@alumni.edu.tr" required />
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label" for="testToName">Alıcı Adı (Opsiyonel)</label>
+                                <input id="testToName" type="text" name="toName" class="form-control" value="Test Mezun" placeholder="Örn. Ayşe Yılmaz" />
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label" for="testSubject">Konu</label>
+                                <input id="testSubject" type="text" name="subject" class="form-control" value="Alumni Tracking System — Admin Panel Mail Testi" required />
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label" for="testMessage">Mesaj İçeriği</label>
+                                <textarea id="testMessage" name="message" class="form-control" rows="3" required>Merhaba! Bu ileti Admin Panel üzerinden Mailtrap HTTP API entegrasyonunu test etmek amacıyla gönderilmiştir.</textarea>
+                            </div>
+                            <button type="submit" class="btn btn-navy">Test E-postası Gönder</button>
+                        </form>
+                    </div>
+                </div>
+
+                <!-- Mailtrap Yapılandırma Özeti -->
+                <div class="card">
+                    <div class="card-header">
+                        <h3>Out Service Durumu</h3>
+                        <span class="badge badge-navy">mailtrap.io</span>
+                    </div>
+                    <div class="card-body" style="font-size:0.88rem;line-height:1.7;">
+                        <div style="margin-bottom:12px;">
+                            <div style="color:var(--text-muted);font-size:0.78rem;font-weight:700;text-transform:uppercase;">Durum</div>
+                            <div>
+                                @if (Model.MailtrapEnabled && Model.MailtrapConfigured)
+                                {
+                                    <span class="badge badge-success">Aktif ve Yapılandırılmış</span>
+                                }
+                                else if (!Model.MailtrapEnabled)
+                                {
+                                    <span class="badge badge-neutral">Devre Dışı (Mailtrap__Enabled=false)</span>
+                                }
+                                else
+                                {
+                                    <span class="badge badge-gold">Token / Inbox ID Eksik (.env)</span>
+                                }
+                            </div>
+                        </div>
+                        <div style="margin-bottom:10px;">
+                            <div style="color:var(--text-muted);font-size:0.78rem;font-weight:700;text-transform:uppercase;">Mod</div>
+                            <strong>@Model.MailtrapMode</strong>
+                        </div>
+                        <div style="margin-bottom:10px;">
+                            <div style="color:var(--text-muted);font-size:0.78rem;font-weight:700;text-transform:uppercase;">Sandbox / Inbox ID</div>
+                            <span class="mono">@(Model.MailtrapInboxId ?? "Tanımlı değil")</span>
+                        </div>
+                        <div style="margin-bottom:14px;">
+                            <div style="color:var(--text-muted);font-size:0.78rem;font-weight:700;text-transform:uppercase;">Gönderen Adres (From)</div>
+                            <span class="mono">@Model.MailtrapFromEmail</span>
+                        </div>
+                        <div style="padding-top:12px;border-top:1px solid var(--border-subtle);color:var(--text-secondary);font-size:0.82rem;">
+                            <strong>Otomatik Tetikleyiciler:</strong><br />
+                            • Yeni Kayıt (<code>/register</code>, <code>POST /api/register</code>)<br />
+                            • Şifre Sıfırlama (<code>/forgot-password</code>, <code>/reset-password</code>)<br />
+                            • İş Başvurusu &amp; Başvuru Durumu Değişikliği
+                        </div>
                     </div>
                 </div>
             </div>

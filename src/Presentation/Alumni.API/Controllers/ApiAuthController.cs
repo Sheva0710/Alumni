@@ -116,5 +116,49 @@ namespace Alumni.API.Controllers
                 role
             });
         }
+
+        /// <summary>
+        /// POST /api/forgot-password
+        /// E-posta adresi kayıtlıysa tek kullanımlık şifre sıfırlama bağlantısını Mailtrap üzerinden gönderir.
+        /// </summary>
+        [HttpPost("forgot-password")]
+        public async Task<IActionResult> ForgotPassword([FromBody] ForgotPasswordRequest? request)
+        {
+            if (request == null || string.IsNullOrWhiteSpace(request.Email))
+            {
+                return BadRequest(new { error = "Geçerli bir e-posta adresi giriniz." });
+            }
+
+            var resetPageBaseUrl = $"{Request.Scheme}://{Request.Host}/reset-password";
+            var result = await _userService.RequestPasswordResetAsync(request.Email, resetPageBaseUrl);
+
+            if (!result.Success)
+            {
+                return BadRequest(new { error = result.Message });
+            }
+
+            return Ok(new { message = result.Message });
+        }
+
+        /// <summary>
+        /// POST /api/reset-password
+        /// Mailtrap ile gelen tek kullanımlık token'ı doğrulayarak şifreyi BCrypt ile günceller ve onay e-postası gönderir.
+        /// </summary>
+        [HttpPost("reset-password")]
+        public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordRequest? request)
+        {
+            if (request == null)
+            {
+                return BadRequest(new { error = "Geçersiz şifre sıfırlama isteği." });
+            }
+
+            var result = await _userService.ResetPasswordAsync(request, requireConfirmPassword: false);
+            if (!result.Success)
+            {
+                return BadRequest(new { error = result.Message });
+            }
+
+            return Ok(new { message = result.Message });
+        }
     }
 }

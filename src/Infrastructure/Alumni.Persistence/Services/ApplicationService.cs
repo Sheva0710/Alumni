@@ -13,22 +13,26 @@ namespace Alumni.Persistence.Services
     public class ApplicationService : IApplicationService
     {
         private readonly AlumniDbContext _context;
+        private readonly IEmailService? _emailService;
 
-        public ApplicationService(AlumniDbContext context)
+        public ApplicationService(AlumniDbContext context, IEmailService? emailService = null)
         {
             _context = context;
+            _emailService = emailService;
         }
 
         public async Task<ApplyResult> ApplyAsync(int jobId, int userId)
         {
-            var jobExists = await _context.JobPosts.AnyAsync(j => j.Id == jobId);
-            if (!jobExists)
+            var job = await _context.JobPosts
+                .Include(j => j.PostedByUser)
+                .FirstOrDefaultAsync(j => j.Id == jobId);
+            if (job == null)
             {
                 return new ApplyResult(ApplyResultStatus.JobNotFound, null, $"ID {jobId} olan iş ilanı bulunamadı.");
             }
 
-            var userExists = await _context.Users.AnyAsync(u => u.Id == userId);
-            if (!userExists)
+            var applicant = await _context.Users.FirstOrDefaultAsync(u => u.Id == userId);
+            if (applicant == null)
             {
                 return new ApplyResult(ApplyResultStatus.UserNotFound, null, $"ID {userId} olan kullanıcı bulunamadı.");
             }
@@ -49,6 +53,18 @@ namespace Alumni.Persistence.Services
 
             await _context.Applications.AddAsync(application);
             await _context.SaveChangesAsync();
+
+            // Dış Servis (Out Service): Adaya onay ve ilan sahibine bildirim e-postası (fail-safe)
+            if (_emailService != null)
+            {
+                await _emailService.SendJobApplicationSubmittedEmailAsync(
+                    applicant.Email,
+                    $"{applicant.FirstName} {applicant.LastName}",
+                    job.Title,
+                    job.Company,
+                    job.PostedByUser?.Email,
+                    job.PostedByUser != null ? $"{job.PostedByUser.FirstName} {job.PostedByUser.LastName}" : null);
+            }
 
             return new ApplyResult(ApplyResultStatus.Success, application, "Başvuru başarıyla oluşturuldu.");
         }
@@ -105,11 +121,26 @@ namespace Alumni.Persistence.Services
 
         public async Task<bool> UpdateStatusAsync(int id, string newStatus)
         {
-            var application = await _context.Applications.FirstOrDefaultAsync(a => a.Id == id);
+            var application = await _context.Applications
+                .Include(a => a.User)
+                .Include(a => a.JobPost)
+                .FirstOrDefaultAsync(a => a.Id == id);
             if (application == null) return false;
 
             application.Status = newStatus;
             await _context.SaveChangesAsync();
+
+            // Dış Servis (Out Service): Başvuru durumu güncellenen adaya bildirim e-postası (fail-safe)
+            if (_emailService != null && application.User != null && application.JobPost != null)
+            {
+                await _emailService.SendApplicationStatusUpdatedEmailAsync(
+                    application.User.Email,
+                    $"{application.User.FirstName} {application.User.LastName}",
+                    application.JobPost.Title,
+                    application.JobPost.Company,
+                    newStatus);
+            }
+
             return true;
         }
 

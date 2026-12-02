@@ -3,6 +3,7 @@ using System.Text.Json;
 using Alumni.API.Common;
 using Alumni.API.Middlewares;
 using Alumni.Application.Interfaces;
+using Alumni.Infrastructure;
 using Alumni.Persistence;
 using Alumni.Persistence.Data;
 using Alumni.Persistence.Seed;
@@ -10,6 +11,9 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Scalar.AspNetCore;
+
+// Yerel geliştirmede (dotnet run) kök dizindeki .env dosyasını yükle
+DotEnvLoader.Load();
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -21,6 +25,7 @@ builder.Services.AddControllersWithViews()
         options.JsonSerializerOptions.ReferenceHandler = System.Text.Json.Serialization.ReferenceHandler.IgnoreCycles;
     });
 builder.Services.AddPersistenceServices(builder.Configuration);
+builder.Services.AddInfrastructureServices(builder.Configuration);
 builder.Services.AddScoped<IJwtTokenService, JwtTokenService>();
 
 // JWT Kimlik Doğrulama (Header: Authorization: Bearer <token> + Tarayıcı: HttpOnly Cookie)

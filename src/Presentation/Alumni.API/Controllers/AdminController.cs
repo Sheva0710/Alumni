@@ -1,15 +1,19 @@
+using System.Net;
 using Alumni.API.Common;
+using Alumni.Application.DTOs.Email;
 using Alumni.Application.Interfaces;
 using Alumni.Domain.Entities;
+using Alumni.Infrastructure.Options;
 using Alumni.Persistence.Seed.Factories;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
 
 namespace Alumni.API.Controllers
 {
     /// <summary>
     /// 9. Hafta Admin Paneli (MVC):
     /// Yalnızca 'Admin' rolündeki kullanıcılar erişebilir (AuthMiddleware tarafından korunur).
-    /// Kullanıcılar, roller, iş ilanları, başvurular ve duyurular tek ekrandan yönetilir.
+    /// Kullanıcılar, roller, iş ilanları, başvurular, duyurular ve Mailtrap e-posta testi tek ekrandan yönetilir.
     /// </summary>
     [Route("admin")]
     [Tags("Admin Panel (MVC)")]
@@ -19,17 +23,23 @@ namespace Alumni.API.Controllers
         private readonly IJobPostService _jobPostService;
         private readonly IApplicationService _applicationService;
         private readonly IAnnouncementService _announcementService;
+        private readonly IEmailService _emailService;
+        private readonly MailtrapOptions _mailtrapOptions;
 
         public AdminController(
             IUserService userService,
             IJobPostService jobPostService,
             IApplicationService applicationService,
-            IAnnouncementService announcementService)
+            IAnnouncementService announcementService,
+            IEmailService emailService,
+            IOptions<MailtrapOptions> mailtrapOptions)
         {
             _userService = userService;
             _jobPostService = jobPostService;
             _applicationService = applicationService;
             _announcementService = announcementService;
+            _emailService = emailService;
+            _mailtrapOptions = mailtrapOptions.Value;
         }
 
         [HttpGet]
@@ -43,7 +53,12 @@ namespace Alumni.API.Controllers
                 Users = await _userService.GetAllAsync(),
                 JobPosts = await _jobPostService.GetAllAsync(),
                 Applications = await _applicationService.GetAllAsync(),
-                Announcements = await _announcementService.GetAllAsync()
+                Announcements = await _announcementService.GetAllAsync(),
+                MailtrapEnabled = _mailtrapOptions.Enabled,
+                MailtrapConfigured = _mailtrapOptions.IsConfigured,
+                MailtrapMode = _mailtrapOptions.IsSandboxUrl ? "Sandbox (Email Testing)" : "Live Sending",
+                MailtrapInboxId = string.IsNullOrWhiteSpace(_mailtrapOptions.InboxId) ? null : _mailtrapOptions.InboxId,
+                MailtrapFromEmail = _mailtrapOptions.FromEmail
             };
 
             return View(model);
@@ -271,6 +286,64 @@ namespace Alumni.API.Controllers
                 TempData["ErrorMessage"] = $"Duyuru #{id} bulunamadı.";
 
             return Redirect("/admin#announcements");
+        }
+
+        // ---------------------------------------------------------------------
+        // 5. MAILTRAP E-POSTA TESTİ (10. HAFTA — OUT SERVICE)
+        // ---------------------------------------------------------------------
+
+        [HttpPost("email/test")]
+        public async Task<IActionResult> SendTestEmail(
+            [FromForm] string toEmail,
+            [FromForm] string? toName,
+            [FromForm] string? subject,
+            [FromForm] string? message,
+            CancellationToken cancellationToken)
+        {
+            if (string.IsNullOrWhiteSpace(toEmail))
+            {
+                TempData["ErrorMessage"] = "Test e-postası için geçerli bir alıcı e-posta adresi girmelisiniz.";
+                return Redirect("/admin#email-test");
+            }
+
+            var finalSubject = string.IsNullOrWhiteSpace(subject)
+                ? "Alumni Tracking System — Admin Panel Mailtrap Testi"
+                : subject.Trim();
+            var finalMessage = string.IsNullOrWhiteSpace(message)
+                ? "Bu test e-postası Admin Panel üzerinden Mailtrap HTTP API entegrasyonunu doğrulamak için gönderilmiştir."
+                : message.Trim();
+
+            var encodedMessage = WebUtility.HtmlEncode(finalMessage).Replace("\n", "<br />");
+            var senderAdmin = User.GetUserName();
+
+            var result = await _emailService.SendEmailAsync(new EmailMessage
+            {
+                ToEmail = toEmail.Trim(),
+                ToName = string.IsNullOrWhiteSpace(toName) ? "Test Alıcı" : toName.Trim(),
+                Subject = finalSubject,
+                TextBody = finalMessage,
+                HtmlBody =
+                    "<div style=\"font-family:'Inter',Arial,sans-serif;max-width:600px;margin:0 auto;background:#FFFFFF;border:1px solid #E2E8F0;border-radius:12px;overflow:hidden;\">" +
+                    "<div style=\"background:#1E3A8A;padding:22px 26px;border-bottom:4px solid #D97706;\">" +
+                    "<div style=\"font-size:12px;letter-spacing:0.08em;font-weight:700;color:#FCD34D;margin-bottom:4px;\">ADMIN PANEL TESTİ</div>" +
+                    "<div style=\"font-size:19px;font-weight:700;color:#FFFFFF;\">Alumni Tracking System</div>" +
+                    "</div>" +
+                    $"<div style=\"padding:26px;color:#1E293B;line-height:1.65;font-size:15px;\"><p>{encodedMessage}</p></div>" +
+                    $"<div style=\"padding:14px 26px;background:#F8FAFC;border-top:1px solid #E2E8F0;font-size:12px;color:#64748B;\">Gönderen yönetici: {WebUtility.HtmlEncode(senderAdmin)} • Mailtrap HTTP API</div>" +
+                    "</div>",
+                Category = "AdminPanelTest"
+            }, cancellationToken);
+
+            if (result.Success)
+            {
+                TempData["SuccessMessage"] = $"Test e-postası '{toEmail.Trim()}' adresine Mailtrap Sandbox (#{_mailtrapOptions.InboxId}) üzerinden başarıyla gönderildi (HTTP {result.StatusCode}).";
+            }
+            else
+            {
+                TempData["ErrorMessage"] = $"Test e-postası gönderilemedi: {result.Message}";
+            }
+
+            return Redirect("/admin#email-test");
         }
     }
 }

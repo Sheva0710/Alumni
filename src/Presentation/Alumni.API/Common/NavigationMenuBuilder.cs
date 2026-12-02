@@ -40,6 +40,7 @@ namespace Alumni.API.Common
                     new("Ana Sayfa", "/"),
                     new("İş İlanları", "/jobs"),
                     new("Duyurular", "/announcements"),
+                    new("AI Asistan", "/assistant"),
                     new("Hakkında", "/about")
                 };
 
@@ -48,6 +49,7 @@ namespace Alumni.API.Common
                     new("Hakkında", "/about"),
                     new("İş İlanları", "/jobs"),
                     new("Duyurular", "/announcements"),
+                    new("AI Asistan", "/assistant"),
                     new("Giriş Yap", "/login"),
                     new("Kayıt Ol", "/register"),
                     new("Swagger / API", "/api/swagger")
@@ -73,6 +75,7 @@ namespace Alumni.API.Common
                     new("Mezunlar", "/users"),
                     new("İş İlanları", "/jobs"),
                     new("Başvurular", "/applications"),
+                    new("AI Asistan", "/assistant"),
                     new("Profilim", "/profile"),
                     new("Ayarlar", "/settings"),
                     new("Admin Panel", "/admin", IsAccent: true)
@@ -81,6 +84,7 @@ namespace Alumni.API.Common
                 var footerItems = new List<NavMenuItem>
                 {
                     new("Admin Panel", "/admin", IsAccent: true),
+                    new("AI Asistan", "/assistant"),
                     new("Profilim", "/profile"),
                     new("Ayarlar", "/settings"),
                     new("Mezunlar", "/users"),
@@ -109,12 +113,14 @@ namespace Alumni.API.Common
                 new("Mezunlar", "/users"),
                 new("İş İlanları", "/jobs"),
                 new("Başvurularım", "/applications"),
+                new("AI Asistan", "/assistant"),
                 new("Profilim", "/profile"),
                 new("Ayarlar", "/settings")
             };
 
             var alumniFooterItems = new List<NavMenuItem>
             {
+                new("AI Asistan", "/assistant"),
                 new("Profilim", "/profile"),
                 new("Ayarlar", "/settings"),
                 new("Mezunlar", "/users"),

@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Alumni.Application.DTOs.Auth;
@@ -20,10 +22,12 @@ namespace Alumni.Persistence.Services
     {
         private static readonly Regex BasicEmailRegex = new(@"^[^@\s]+@[^@\s]+\.[^@\s]+$", RegexOptions.Compiled);
         private readonly AlumniDbContext _context;
+        private readonly IEmailService? _emailService;
 
-        public UserService(AlumniDbContext context)
+        public UserService(AlumniDbContext context, IEmailService? emailService = null)
         {
             _context = context;
+            _emailService = emailService;
         }
 
         public async Task<List<User>> GetAllAsync()
@@ -201,6 +205,14 @@ namespace Alumni.Persistence.Services
             await _context.Users.AddAsync(newUser);
             await _context.SaveChangesAsync();
 
+            // Dış Servis (Out Service): Yeni kayıt olan mezuna hoş geldin e-postası (fail-safe)
+            if (_emailService != null)
+            {
+                await _emailService.SendWelcomeEmailAsync(
+                    newUser.Email,
+                    $"{newUser.FirstName} {newUser.LastName}");
+            }
+
             return new RegisterUserResult
             {
                 Status = RegisterUserStatus.Success,
@@ -364,7 +376,136 @@ namespace Alumni.Persistence.Services
             user.PasswordHash = UserFactory.HashPassword(request.NewPassword);
             await _context.SaveChangesAsync();
 
+            if (_emailService != null)
+            {
+                await _emailService.SendPasswordChangedEmailAsync(
+                    user.Email,
+                    $"{user.FirstName} {user.LastName}");
+            }
+
             return AccountOperationResult.Ok("Şifreniz güvenli bir şekilde güncellendi.", user);
+        }
+
+        public async Task<PasswordResetResult> RequestPasswordResetAsync(string email, string resetPageBaseUrl)
+        {
+            var normalizedEmail = email?.Trim().ToLowerInvariant() ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(normalizedEmail) || !BasicEmailRegex.IsMatch(normalizedEmail))
+            {
+                return PasswordResetResult.Fail("Lütfen geçerli bir e-posta adresi giriniz.");
+            }
+
+            const string genericSuccessMessage =
+                "Eğer bu e-posta adresi sistemimizde kayıtlıysa, şifre sıfırlama bağlantısı ve kodu e-posta adresinize gönderildi.";
+
+            var user = await _context.Users.FirstOrDefaultAsync(u => u.Email == normalizedEmail);
+            if (user == null)
+            {
+                // Güvenlik (user enumeration koruması): Kayıtlı olmayan e-posta için de aynı mesaj dönülür.
+                return PasswordResetResult.Ok(genericSuccessMessage, emailDispatched: false);
+            }
+
+            const int expiresInMinutes = 30;
+            var rawToken = GenerateSecureUrlSafeToken();
+            user.PasswordResetTokenHash = ComputeSha256Hex(rawToken);
+            user.PasswordResetTokenExpiresAt = DateTime.UtcNow.AddMinutes(expiresInMinutes);
+
+            await _context.SaveChangesAsync();
+
+            var cleanBase = (resetPageBaseUrl ?? "/reset-password").TrimEnd('/');
+            var resetUrl = $"{cleanBase}?email={Uri.EscapeDataString(user.Email)}&token={Uri.EscapeDataString(rawToken)}";
+
+            var dispatched = false;
+            if (_emailService != null)
+            {
+                var mailResult = await _emailService.SendPasswordResetEmailAsync(
+                    user.Email,
+                    $"{user.FirstName} {user.LastName}",
+                    rawToken,
+                    resetUrl,
+                    expiresInMinutes);
+                dispatched = mailResult.Success;
+            }
+
+            return PasswordResetResult.Ok(genericSuccessMessage, emailDispatched: dispatched);
+        }
+
+        public async Task<PasswordResetResult> ResetPasswordAsync(
+            ResetPasswordRequest request,
+            bool requireConfirmPassword = false)
+        {
+            var normalizedEmail = request?.Email?.Trim().ToLowerInvariant() ?? string.Empty;
+            var token = request?.Token?.Trim() ?? string.Empty;
+            var newPassword = request?.NewPassword ?? string.Empty;
+
+            if (string.IsNullOrWhiteSpace(normalizedEmail) || !BasicEmailRegex.IsMatch(normalizedEmail))
+            {
+                return PasswordResetResult.Fail("Geçerli bir e-posta adresi belirtilmelidir.");
+            }
+
+            if (string.IsNullOrWhiteSpace(token))
+            {
+                return PasswordResetResult.Fail("Şifre sıfırlama kodu (token) zorunludur.");
+            }
+
+            if (string.IsNullOrWhiteSpace(newPassword) || newPassword.Length < 6)
+            {
+                return PasswordResetResult.Fail("Yeni şifre en az 6 karakter olmalıdır.");
+            }
+
+            if (requireConfirmPassword &&
+                !string.Equals(newPassword, request?.ConfirmNewPassword, StringComparison.Ordinal))
+            {
+                return PasswordResetResult.Fail("Yeni şifre ve şifre tekrarı birbiriyle eşleşmiyor.");
+            }
+
+            var user = await _context.Users.FirstOrDefaultAsync(u => u.Email == normalizedEmail);
+            if (user == null ||
+                string.IsNullOrWhiteSpace(user.PasswordResetTokenHash) ||
+                !user.PasswordResetTokenExpiresAt.HasValue ||
+                user.PasswordResetTokenExpiresAt.Value < DateTime.UtcNow)
+            {
+                return PasswordResetResult.Fail("Şifre sıfırlama bağlantısı geçersiz veya süresi dolmuş. Lütfen yeni bir talep oluşturun.");
+            }
+
+            var providedHashBytes = Encoding.UTF8.GetBytes(ComputeSha256Hex(token));
+            var storedHashBytes = Encoding.UTF8.GetBytes(user.PasswordResetTokenHash);
+
+            if (providedHashBytes.Length != storedHashBytes.Length ||
+                !CryptographicOperations.FixedTimeEquals(providedHashBytes, storedHashBytes))
+            {
+                return PasswordResetResult.Fail("Şifre sıfırlama kodu geçersiz.");
+            }
+
+            user.PasswordHash = UserFactory.HashPassword(newPassword);
+            user.PasswordResetTokenHash = null;
+            user.PasswordResetTokenExpiresAt = null;
+            await _context.SaveChangesAsync();
+
+            var dispatched = false;
+            if (_emailService != null)
+            {
+                var mailResult = await _emailService.SendPasswordChangedEmailAsync(
+                    user.Email,
+                    $"{user.FirstName} {user.LastName}");
+                dispatched = mailResult.Success;
+            }
+
+            return PasswordResetResult.Ok("Şifreniz başarıyla sıfırlandı. Artık yeni şifrenizle giriş yapabilirsiniz.", dispatched);
+        }
+
+        private static string GenerateSecureUrlSafeToken()
+        {
+            var bytes = RandomNumberGenerator.GetBytes(32);
+            return Convert.ToBase64String(bytes)
+                .Replace('+', '-')
+                .Replace('/', '_')
+                .TrimEnd('=');
+        }
+
+        private static string ComputeSha256Hex(string value)
+        {
+            var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(value));
+            return Convert.ToHexString(bytes).ToLowerInvariant();
         }
 
         public async Task<bool> DeleteAsync(int id)
