@@ -3,6 +3,8 @@
 [![.NET](https://img.shields.io/badge/.NET-10.0-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
 [![C#](https://img.shields.io/badge/C%23-239120?logo=csharp&logoColor=white)](https://learn.microsoft.com/dotnet/csharp/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-316192?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
+[![Live on Render](https://img.shields.io/badge/Live-Render.com-46E3B7?logo=render&logoColor=black)](https://alumni-tracking-system-dtbg.onrender.com/)
+[![CI Gate](https://github.com/Sheva0710/Alumni/actions/workflows/ci.yml/badge.svg)](https://github.com/Sheva0710/Alumni/actions/workflows/ci.yml)
 [![IDE](https://img.shields.io/badge/IDE-Google%20Antigravity-4285F4?logo=google&logoColor=white)](https://antigravity.google)
 [![Methodology](https://img.shields.io/badge/Methodology-Vibe%20Coding-FF6F61)](https://github.com)
 
@@ -11,6 +13,7 @@
 ---
 
 ## 📌 İçindekiler
+- [Live (Canlı Ortam ve CI/CD Pipeline)](#live)
 - [Proje Kapsamı ve Temel Modüller](#-proje-kapsamı-ve-temel-modüller)
 - [Kritik İş Kuralları (Business Rules)](#-kritik-iş-kuralları-business-rules)
 - [Kapsam Dışı (Out of Scope)](#-kapsam-dışı-out-of-scope)
@@ -27,6 +30,38 @@
 - [Mevcut Uç Noktalar (Aktif Rotalar)](#-mevcut-uç-noktalar-aktif-rotalar)
 - [Kurulum ve Başlangıç](#-kurulum-ve-başlangıç)
 - [Geliştirme Süreci (Changelog)](#-geliştirme-süreci-changelog)
+
+---
+
+## Live
+
+Sistem **Render.com** (Frankfurt bölgesi, Docker + yönetilen PostgreSQL) üzerinde canlı olarak yayındadır ve **GitHub Actions** tabanlı otomatik CI/CD kapısı (*The Gate*) ile korunmaktadır.
+
+### 🌐 Canlı Bağlantılar
+
+| Kaynak | Adres | Açıklama |
+| :--- | :--- | :--- |
+| **Canlı Uygulama (Web & MVC)** | https://alumni-tracking-system-dtbg.onrender.com/ | Ana sayfa, iş ilanları, mezun profilleri, admin paneli ve AI kariyer asistanı |
+| **Sağlık Kontrolü (Health Check)** | https://alumni-tracking-system-dtbg.onrender.com/api/health | API ve PostgreSQL veritabanı bağlantı doğrulaması (`200 OK` / `503`) |
+| **API Dokümantasyonu (Swagger / Scalar)** | https://alumni-tracking-system-dtbg.onrender.com/api/swagger | Canlı OpenAPI uç nokta dokümantasyonu |
+| **CI/CD Pipeline (GitHub Actions)** | https://github.com/Sheva0710/Alumni/actions | Her push için çalışan otomatik Docker & `/api/health` doğrulama geçmişi |
+
+> **Ücretsiz Plan (Cold Start) Notu:** Render ücretsiz planı 15 dakika trafik almadığında servisi uyku moduna alır. Uzun süre sonra gelen ilk istekte uygulama ~30–50 saniye içinde otomatik olarak uyanır ve normal hızında yanıt vermeye devam eder.
+
+### ⚙️ CI/CD Boru Hattı (*Going Live: A Machine Tries It First*)
+
+```mermaid
+flowchart LR
+    A["git push (main)"] --> B["GitHub Actions (ci.yml) - Docker Build + DB + /api/health"]
+    B -->|"Green Tick"| C["Render Auto-Deploy (checksPass)"]
+    C --> D["Live: alumni-tracking-system-dtbg.onrender.com"]
+    B -->|"Red Cross"| E["Deploy Engellendi (Eski Surum Ayakta Kalir)"]
+```
+
+* **CI Kapısı ([`.github/workflows/ci.yml`](./.github/workflows/ci.yml)):** Her push ve pull request'te (`timeout-minutes: 10`) çok aşamalı `.NET 10` [Dockerfile](./src/Presentation/Alumni.API/Dockerfile) imajını derler, izole bir PostgreSQL 16 konteyneri ayağa kaldırır, API konteynerini Render ortamına özdeş değişkenlerle (`PORT=10000`, `DATABASE_URL`, `JWT_SECRET`, `ADMIN_EMAIL`) başlatır ve sırasıyla `GET /api/health` (`200 OK` + `"Connected"`), `GET /`, `GET /api/jobs`, yetkisiz `GET /api/users` (`401`) ile `POST /api/login` (`200` + JWT) smoke testlerini doğrular.
+* **Altyapı Dosyası — Blueprint ([`render.yaml`](./render.yaml)):** Web servisi (`alumni-tracking-system`) ve yönetilen PostgreSQL veritabanı (`alumni-db`) tek bir Blueprint dosyasında tanımlıdır. `DATABASE_URL` veritabanından otomatik bağlanır, `JWT_SECRET` Render tarafından güvenli biçimde üretilir (`generateValue: true`), dış servis sırları (`Mailtrap`, `Gemini`, `ADMIN_EMAIL`) ise `sync: false` ile güvenli ortam değişkeni olarak tanımlanır.
+* **Red Stays Out (CD Koruması):** `autoDeployTrigger: checksPass` kuralı sayesinde yalnızca CI kapısından yeşil tik (`✅`) alan sürümler otomatik olarak canlıya geçer. Testi geçemeyen hatalı sürümler (`❌`) dağıtılmaz; önceki çalışan sürüm kesintisiz hizmet vermeye devam eder.
+* **Bulut Uyumluluk Özellikleri:** Uygulama dinamik `0.0.0.0:$PORT` portunu dinler, Render'ın `postgresql://` URI formatındaki `DATABASE_URL` değerini otomatik Npgsql bağlantı dizesine dönüştürür, reverse proxy arkasında `ForwardedHeaders` ile HTTPS çerez ve şifre sıfırlama bağlantılarını doğru üretir ve açılışta EF Core migration ile idempotent seed işlemini otomatik uygular.
 
 ---
 
@@ -624,6 +659,13 @@ docker compose up -d
 * **İkinci Dış Servis — Google Gemini REST API (AI Kariyer Asistanı):**
   * `Alumni.Application` katmanında `IAiAssistantService` ve `AiChatRequest`/`AiChatResult` DTO'ları; `Alumni.Infrastructure` katmanında `GeminiOptions` ve `GeminiAssistantService` (`POST .../v1beta/models/gemini-3.5-flash-lite:generateContent`, `x-goog-api-key`) geliştirildi.
   * Platformdaki gerçek iş ilanları, aktif duyurular ve oturum açmış kullanıcının profiliyle bağlam oluşturan `ApiAssistantController` (`/api/assistant/status`, `/api/assistant/chat`), `AssistantController` (`/assistant`), `Views/Assistant/Index.cshtml` ve navigasyon menü bağlantısı eklendi.
+### Hafta 11: Canlıya Alma (Render Blueprint) ve Otomatik CI/CD Pipeline
+* **Bulut ve Sunucu Hazırlığı:**
+  * Dinamik `0.0.0.0:$PORT` dinleme, reverse proxy arkasında `ForwardedHeaders` (`X-Forwarded-Proto` / `X-Forwarded-For`), URI formatındaki `DATABASE_URL` çözümleyicisi, `JWT_SECRET` & `ADMIN_EMAIL` ortam değişkeni desteği ve açılışta yeniden denemeli otomatik migration/seed akışı eklendi.
+  * `GET /api/health` uç noktası PostgreSQL veritabanı bağlantı doğrulamasını (`CanConnectAsync`) içerecek şekilde güçlendirildi; `.dockerignore` ile hassas ve geçici dosyalar Docker imajından hariç tutuldu.
+* **CI Kapısı (`.github/workflows/ci.yml`):** Her push'ta Docker build + PostgreSQL 16 + API konteyneri + `/api/health` ve temel API/RBAC/JWT smoke testlerini koşturan otomatik GitHub Actions pipeline'ı kuruldu.
+* **CD & Blueprint (`render.yaml`):** Render.com üzerinde Frankfurt bölgesinde Docker Web Service (`alumni-tracking-system`) ve PostgreSQL (`alumni-db`) tek Blueprint dosyasıyla canlıya alındı; `autoDeployTrigger: checksPass` ile yalnızca CI'dan geçen sürümlerin otomatik yayınlanması sağlandı.
+* **Canlı Dokümantasyon (`README.md`):** `## Live` bölümü, canlı site bağlantısı (https://alumni-tracking-system-dtbg.onrender.com/), CI/CD akış diyagramı ve durum rozetleri eklendi.
 
 
 

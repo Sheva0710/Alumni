@@ -916,6 +916,7 @@ public static class StaticHtmlPages
                                     <a href="/users" class="quick-chip">Mezun Dizini</a>
                                     <a href="/jobs" class="quick-chip">Açık İlanlar</a>
                                     <a href="/announcements" class="quick-chip">Duyurular</a>
+                                    <a href="/assistant" class="quick-chip">AI Asistan</a>
                                 </div>
                             </div>
                         </div>
@@ -960,7 +961,7 @@ public static class StaticHtmlPages
                     <div class="container">
                         <div class="section-header">
                             <div>
-                                <span class="section-kicker">Seçkin Mezun Profilleri</span>
+                                <span class="section-kicker">Doğrulanmış Mezun Profilleri</span>
                                 <h2 class="section-title">Öne Çıkan Mezunlarımız</h2>
                                 <p class="section-desc">Farklı sektörlerde öncü roller üstlenen onaylı mezunlarımızla tanışın ve profesyonel ağınızı büyütün.</p>
                             </div>
