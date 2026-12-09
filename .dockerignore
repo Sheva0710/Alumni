@@ -1,0 +1,24 @@
+# Git & OS
+.git
+.gitignore
+.DS_Store
+Thumbs.db
+
+# Gizli ortam dosyaları asla Docker imajına dahil edilmemeli
+.env
+.env.*
+!.example.env
+
+# Derleme ve geçici dosyalar
+**/bin/
+**/obj/
+**/.vs/
+**/.vscode/
+**/.idea/
+logs/
+
+# Dokümantasyon ve yerel araçlar
+course-guide.pdf
+.postman/
+postman/
+WEEK09_HANDOFF.md

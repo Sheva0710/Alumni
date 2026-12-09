@@ -8,6 +8,7 @@ using Alumni.Persistence;
 using Alumni.Persistence.Data;
 using Alumni.Persistence.Seed;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Scalar.AspNetCore;
@@ -16,6 +17,21 @@ using Scalar.AspNetCore;
 DotEnvLoader.Load();
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Bulut ortamı (Render vb.) PORT ortam değişkenini dinle (0.0.0.0:$PORT)
+var portEnv = Environment.GetEnvironmentVariable("PORT");
+if (!string.IsNullOrWhiteSpace(portEnv))
+{
+    builder.WebHost.UseUrls($"http://0.0.0.0:{portEnv}");
+}
+
+// Render / Reverse Proxy arkasında gerçek şema (https) ve istemci IP bilgisini koru
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.KnownIPNetworks.Clear();
+    options.KnownProxies.Clear();
+});
 
 // Add services to the container.
 
@@ -29,8 +45,7 @@ builder.Services.AddInfrastructureServices(builder.Configuration);
 builder.Services.AddScoped<IJwtTokenService, JwtTokenService>();
 
 // JWT Kimlik Doğrulama (Header: Authorization: Bearer <token> + Tarayıcı: HttpOnly Cookie)
-var jwtSecret = builder.Configuration["Jwt:SecretKey"]
-    ?? "AlumniTrackingSystem-SuperSecret-JWT-SigningKey-2026!";
+var jwtSecret = JwtTokenService.ResolveSecretKey(builder.Configuration);
 var jwtIssuer = builder.Configuration["Jwt:Issuer"] ?? "AlumniTrackingSystem";
 var jwtAudience = builder.Configuration["Jwt:Audience"] ?? "AlumniTrackingSystemUsers";
 
@@ -110,6 +125,9 @@ builder.Services.AddEndpointsApiExplorer();
 
 var app = builder.Build();
 
+// Reverse Proxy başlıklarını (X-Forwarded-Proto / For) boru hattının başında çözümle
+app.UseForwardedHeaders();
+
 // Global Request Logger Middleware (Terminale formatlı log çıktısı)
 app.UseRequestLogging();
 
@@ -123,13 +141,16 @@ app.UseNotFoundGuardian();
 app.UseBouncer();
 
 // Configure the HTTP request pipeline.
-if (app.Environment.IsDevelopment())
-{
-    app.MapOpenApi();
-    app.MapScalarApiReference("/api/swagger");
-}
+// OpenAPI & Scalar dokümantasyonu canlı demo ve testler için erişilebilir
+app.MapOpenApi();
+app.MapScalarApiReference("/api/swagger");
 
-app.UseHttpsRedirection();
+// Konteyner dışı yerel geliştirmede HTTPS yönlendirmesi; Render/Docker içinde TLS reverse proxy'de sonlanır
+if (app.Environment.IsDevelopment() &&
+    string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER")))
+{
+    app.UseHttpsRedirection();
+}
 
 app.UseAuthentication();
 
@@ -162,12 +183,25 @@ app.MapGet("/404", (string? path, string? reason) =>
     Results.Content(StaticHtmlPages.GetNotFoundPageHtml(path, reason), "text/html", statusCode: StatusCodes.Status404NotFound))
     .WithTags("General");
 
-// Health route: GET /api/health returns API health status
-app.MapGet("/api/health", () => 
+// Health route: GET /api/health returns API & Database health status
+app.MapGet("/api/health", async (AlumniDbContext db) =>
 {
+    var canConnect = await db.Database.CanConnectAsync();
+    if (!canConnect)
+    {
+        return Results.Json(new
+        {
+            status = "Unhealthy",
+            database = "Disconnected",
+            timestamp = DateTime.UtcNow,
+            service = "Alumni Tracking System API"
+        }, statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+
     return Results.Ok(new
     {
         status = "Healthy",
+        database = "Connected",
         timestamp = DateTime.UtcNow,
         service = "Alumni Tracking System API"
     });
@@ -188,24 +222,38 @@ app.MapControllerRoute(
 
 // -----------------------------------------------------------------------------
 // Otomatik Veritabanı Migration ve Tohumlama (Seed Data)
+// Bulut/CI başlangıcında PostgreSQL hazır olana kadar kısa tekrar denemesi yapar
 // -----------------------------------------------------------------------------
 using (var scope = app.Services.CreateScope())
 {
     var services = scope.ServiceProvider;
     var logger = services.GetRequiredService<ILogger<Program>>();
-    try
-    {
-        var context = services.GetRequiredService<AlumniDbContext>();
+    var context = services.GetRequiredService<AlumniDbContext>();
+    var adminEmail = app.Configuration["ADMIN_EMAIL"];
+    var adminPassword = app.Configuration["ADMIN_PASSWORD"];
 
-        logger.LogInformation("Veritabanı tabloları kontrol ediliyor ve migration uygulanıyor...");
-        context.Database.Migrate();
-
-        logger.LogInformation("Veritabanı migration ve tohumlama (Seed) kontrolleri yapılıyor...");
-        await DatabaseSeeder.SeedAsync(context, logger);
-    }
-    catch (Exception ex)
+    const int maxAttempts = 5;
+    for (var attempt = 1; attempt <= maxAttempts; attempt++)
     {
-        logger.LogError(ex, "Veritabanı migration veya tohumlama (seed) işlemi sırasında bir hata meydana geldi.");
+        try
+        {
+            logger.LogInformation("Veritabanı tabloları kontrol ediliyor ve migration uygulanıyor (Deneme {Attempt}/{Max})...", attempt, maxAttempts);
+            await context.Database.MigrateAsync();
+
+            logger.LogInformation("Veritabanı migration ve tohumlama (Seed) kontrolleri yapılıyor...");
+            await DatabaseSeeder.SeedAsync(context, logger, adminEmail, adminPassword);
+            break;
+        }
+        catch (Exception ex) when (attempt < maxAttempts)
+        {
+            logger.LogWarning(ex, "Veritabanı henüz hazır değil (Deneme {Attempt}/{Max}). 2 saniye sonra tekrar denenecek...", attempt, maxAttempts);
+            await Task.Delay(TimeSpan.FromSeconds(2));
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Veritabanı migration veya tohumlama (seed) işlemi başarısız oldu.");
+            throw;
+        }
     }
 }
 

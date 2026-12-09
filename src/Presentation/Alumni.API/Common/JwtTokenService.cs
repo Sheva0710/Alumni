@@ -21,10 +21,26 @@ namespace Alumni.API.Common
             _configuration = configuration;
         }
 
+        public static string ResolveSecretKey(IConfiguration configuration)
+        {
+            var envSecret = configuration["JWT_SECRET"];
+            if (!string.IsNullOrWhiteSpace(envSecret))
+            {
+                return envSecret.Trim();
+            }
+
+            var configSecret = configuration["Jwt:SecretKey"];
+            if (!string.IsNullOrWhiteSpace(configSecret))
+            {
+                return configSecret.Trim();
+            }
+
+            return "AlumniTrackingSystem-SuperSecret-JWT-SigningKey-2026!";
+        }
+
         public string GenerateToken(User user)
         {
-            var secretKey = _configuration["Jwt:SecretKey"]
-                ?? "AlumniTrackingSystem-SuperSecret-JWT-SigningKey-2026!";
+            var secretKey = ResolveSecretKey(_configuration);
             var issuer = _configuration["Jwt:Issuer"] ?? "AlumniTrackingSystem";
             var audience = _configuration["Jwt:Audience"] ?? "AlumniTrackingSystemUsers";
             var expirationMinutes = _configuration.GetValue<int>("Jwt:ExpirationMinutes", 120);

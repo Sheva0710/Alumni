@@ -17,7 +17,11 @@ namespace Alumni.Persistence.Seed
     /// </summary>
     public static class DatabaseSeeder
     {
-        public static async Task SeedAsync(AlumniDbContext context, ILogger? logger = null)
+        public static async Task SeedAsync(
+            AlumniDbContext context,
+            ILogger? logger = null,
+            string? adminEmail = null,
+            string? adminPassword = null)
         {
             logger?.LogInformation("--> Veritabanı tohumlama (Seed) kontrolü başlatılıyor...");
 
@@ -54,6 +58,9 @@ namespace Alumni.Persistence.Seed
                     logger?.LogInformation("--> {Count} adet mevcut kullanıcıya BCrypt şifre özeti tanımlandı.", usersWithoutPassword.Count);
                 }
             }
+
+            // 1b. Ortam değişkeninden gelen ADMIN_EMAIL kullanıcısını garanti altına al (oluştur veya Admin rolüne yükselt)
+            await EnsureConfiguredAdminAsync(context, adminEmail, adminPassword, logger);
 
             // 2. Mezun Profillerinin (AlumniProfiles) Tohumlanması (1-to-1)
             if (!await context.AlumniProfiles.AnyAsync())
@@ -212,6 +219,58 @@ namespace Alumni.Persistence.Seed
 
             logger?.LogInformation("--> Tablolar temizlendi ve sayaçlar sıfırlandı. Yeniden tohumlama başlatılıyor...");
             await SeedAsync(context, logger);
+        }
+
+        private static async Task EnsureConfiguredAdminAsync(
+            AlumniDbContext context,
+            string? adminEmail,
+            string? adminPassword,
+            ILogger? logger)
+        {
+            if (string.IsNullOrWhiteSpace(adminEmail))
+            {
+                return;
+            }
+
+            var normalizedEmail = adminEmail.Trim().ToLowerInvariant();
+            var existingUser = await context.Users.FirstOrDefaultAsync(u => u.Email == normalizedEmail);
+
+            if (existingUser != null)
+            {
+                var updated = false;
+                if (!string.Equals(existingUser.Role, "Admin", StringComparison.OrdinalIgnoreCase))
+                {
+                    existingUser.Role = "Admin";
+                    updated = true;
+                }
+
+                if (!string.IsNullOrWhiteSpace(adminPassword) &&
+                    !BCrypt.Net.BCrypt.Verify(adminPassword, existingUser.PasswordHash))
+                {
+                    existingUser.PasswordHash = UserFactory.HashPassword(adminPassword);
+                    updated = true;
+                }
+
+                if (updated)
+                {
+                    await context.SaveChangesAsync();
+                    logger?.LogInformation("--> ADMIN_EMAIL ({Email}) kullanıcısı Admin olarak güncellendi.", normalizedEmail);
+                }
+
+                return;
+            }
+
+            var configuredAdmin = UserFactory.Create(
+                firstName: "Sistem",
+                lastName: "Yöneticisi",
+                email: normalizedEmail,
+                role: "Admin",
+                password: string.IsNullOrWhiteSpace(adminPassword) ? UserFactory.DefaultSeedPassword : adminPassword
+            );
+
+            await context.Users.AddAsync(configuredAdmin);
+            await context.SaveChangesAsync();
+            logger?.LogInformation("--> ADMIN_EMAIL ({Email}) için Admin hesabı oluşturuldu.", normalizedEmail);
         }
     }
 }

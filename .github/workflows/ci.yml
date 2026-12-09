@@ -1,0 +1,122 @@
+name: CI Gate
+
+on:
+  push:
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  docker-health-gate:
+    name: Build, Run & Verify /api/health
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: 1. Build Docker image
+        run: |
+          docker build \
+            -f src/Presentation/Alumni.API/Dockerfile \
+            -t alumni-api:ci \
+            .
+
+      - name: 2. Start PostgreSQL 16 database
+        run: |
+          docker network create alumni-ci-net
+          docker run -d \
+            --name alumni-ci-db \
+            --network alumni-ci-net \
+            -e POSTGRES_DB=alumnidb \
+            -e POSTGRES_USER=postgres \
+            -e POSTGRES_PASSWORD=postgres \
+            postgres:16-alpine
+
+          echo "Waiting for PostgreSQL to become ready..."
+          for i in $(seq 1 30); do
+            if docker exec alumni-ci-db pg_isready -U postgres -d alumnidb >/dev/null 2>&1; then
+              echo "PostgreSQL is ready."
+              break
+            fi
+            if [ "$i" -eq 30 ]; then
+              echo "PostgreSQL failed to become ready in time."
+              docker logs alumni-ci-db
+              exit 1
+            fi
+            sleep 1
+          done
+
+      - name: 3. Run API container (Render-like environment)
+        run: |
+          docker run -d \
+            --name alumni-ci-api \
+            --network alumni-ci-net \
+            -p 10000:10000 \
+            -e PORT=10000 \
+            -e ASPNETCORE_ENVIRONMENT=Production \
+            -e DATABASE_URL="postgresql://postgres:postgres@alumni-ci-db:5432/alumnidb" \
+            -e JWT_SECRET="ci-test-super-secret-signing-key-2026-minimum-32-chars" \
+            -e ADMIN_EMAIL="ci-admin@alumni.edu.tr" \
+            alumni-api:ci
+
+      - name: 4. Verify /api/health returns 200 and smoke-test core routes
+        run: |
+          echo "Waiting for /api/health to return HTTP 200..."
+          HEALTH_STATUS=""
+          for i in $(seq 1 30); do
+            HEALTH_STATUS=$(curl -s -o /tmp/health.json -w "%{http_code}" http://127.0.0.1:10000/api/health || true)
+            if [ "$HEALTH_STATUS" = "200" ]; then
+              echo "Health check passed (HTTP 200):"
+              cat /tmp/health.json
+              echo ""
+              break
+            fi
+            sleep 1
+          done
+
+          if [ "$HEALTH_STATUS" != "200" ]; then
+            echo "Health check failed! Last HTTP status: $HEALTH_STATUS"
+            cat /tmp/health.json || true
+            exit 1
+          fi
+
+          grep -q '"Healthy"' /tmp/health.json
+          grep -q '"Connected"' /tmp/health.json
+
+          echo "Checking public homepage (GET /)..."
+          HOME_STATUS=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:10000/)
+          test "$HOME_STATUS" = "200"
+
+          echo "Checking public jobs endpoint (GET /api/jobs)..."
+          JOBS_STATUS=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:10000/api/jobs)
+          test "$JOBS_STATUS" = "200"
+
+          echo "Checking RBAC guard (GET /api/users without token -> 401)..."
+          USERS_STATUS=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:10000/api/users)
+          test "$USERS_STATUS" = "401"
+
+          echo "Checking ADMIN_EMAIL login + JWT generation (POST /api/login -> 200)..."
+          LOGIN_STATUS=$(curl -s -o /tmp/login.json -w "%{http_code}" \
+            -X POST http://127.0.0.1:10000/api/login \
+            -H "Content-Type: application/json" \
+            -d '{"email":"ci-admin@alumni.edu.tr","password":"secret123"}')
+          test "$LOGIN_STATUS" = "200"
+          grep -q '"token"' /tmp/login.json
+
+          echo "All CI gate checks passed!"
+
+      - name: Print container logs on failure
+        if: failure()
+        run: |
+          echo "=== alumni-ci-api logs ==="
+          docker logs alumni-ci-api || true
+          echo "=== alumni-ci-db logs ==="
+          docker logs alumni-ci-db || true
+
+      - name: Cleanup containers and network
+        if: always()
+        run: |
+          docker rm -f alumni-ci-api alumni-ci-db >/dev/null 2>&1 || true
+          docker network rm alumni-ci-net >/dev/null 2>&1 || true
